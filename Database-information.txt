@@ -13,17 +13,26 @@ Food Facts' database and ours.
 The source data is Open Food Facts' own public dump. We do not redistribute
 it - it can be downloaded directly from https://openfoodfacts.org/data
 
+This document was last updated on 30 December 2026. The product table it
+describes was last built from the dump on 31 August 2026.
+
 
 WHAT WE START FROM
 ------------------
 
-The food.parquet export from Open Food Facts. The whole dump is imported;
-no products are filtered out.
+The food.parquet export from Open Food Facts, for all countries. A product is
+imported if it has a barcode and at least one of these:
+
+    - an ingredient list in any language
+    - at least one allergen tag, trace tag or label tag
+
+Products with none of them are left out, because they say nothing about
+gluten. If a barcode occurs more than once, only the first entry is kept.
 
 From each product we read only these fields:
 
-    code, product_name, ingredients_text, brands, allergens, traces,
-    labels, nutriments, images, countries
+    code, product_name, ingredients_text, brands, allergens_tags,
+    traces_tags, labels_tags, nutriments, images, countries_tags
 
 Everything else in the dump is discarded.
 
@@ -57,8 +66,8 @@ Applied to product names and ingredient lists, in this order:
     c. Unescape HTML entities.
     d. Collapse all runs of whitespace to a single space, and trim.
 
-brands, allergens, traces and labels have NUL characters removed but are
-otherwise kept as they are.
+brands has NUL characters removed and is trimmed. The allergen, trace and
+label tags have NUL characters removed but are otherwise kept as they are.
 
 
 3. REDUCING THE NUTRIMENT LIST
@@ -83,6 +92,8 @@ then the first available:
 
     https://images.openfoodfacts.org/images/products/<code>/<key>.<rev>.400.jpg
 
+If the chosen entry has no revision number, no address is stored.
+
 OCR TEXT - Open Food Facts runs OCR on uploaded photos and publishes the
 result next to the image as <imgid>.json. We store that address so the
 ingredient text can be fetched later:
@@ -104,7 +115,8 @@ Open Food Facts uses.
 5. MAPPING COUNTRY TAGS
 
 Open Food Facts' country tags are mapped to two-letter codes and stored as an
-array, used only for internal coverage statistics:
+array. It is used internally only, for coverage statistics and for choosing
+which products to look up again:
 
     en:denmark -> dk           en:germany -> de
     en:sweden -> se            en:norway -> no
@@ -122,39 +134,60 @@ Tags outside this list are dropped. Products are NOT filtered by country.
 6. STORING THE RESULT
 
 One row per barcode. The fields above are stored as a single JSON object,
-alongside the barcode, the product name, the brand, the country array, and
-two flags recording whether the product has an ingredient list and whether
-it has an image.
+alongside the barcode, the product name, the brand, the country array, the
+OCR address from step 4, the time of the last change, and two flags recording
+whether the product has an ingredient list and whether it has an image. A
+search index is generated from the name and the brand.
 
 
 ALTERATIONS MADE AFTER THE IMPORT
 ---------------------------------
 
-MISSING INGREDIENT LISTS ARE FILLED IN FROM OPEN FOOD FACTS' LIVE API.
-The dump is a snapshot, and products that were empty when it was taken often
-have an ingredient list by the time we look. Products without one are looked
-up individually against Open Food Facts' public product API, and the text is
-written in when it exists. The same cleaning rules as above are applied.
+MISSING INGREDIENT LISTS ARE FILLED IN FROM OPEN FOOD FACTS' OWN OCR.
+Using the address stored in step 4, the published OCR result is fetched for
+products without an ingredient list. Words split by a hyphen at a line break
+are joined, whitespace is collapsed, and only the part of the text that looks
+like the ingredient list is kept: we look for a heading such as "Ingredients"
+and cut the text at headings that normally follow the list. If the photo shows
+the list in several languages, one is chosen, with Danish preferred. The
+result is used only if it is at least 25 characters long and contains at least
+two commas or semicolons. These products are marked in our table with
+ingredients_source = "off-ocr".
 
-MISSING INGREDIENT LISTS ARE ALSO FILLED IN FROM OPEN FOOD FACTS' OWN OCR.
-Using the address stored in step 4, the published OCR result is fetched and
-cleaned the same way.
+MISSING INGREDIENT LISTS CAN ALSO BE FILLED IN FROM OPEN FOOD FACTS' LIVE API.
+The dump is a snapshot, and a product that was empty when it was taken may
+have an ingredient list later. Products without one can be looked up
+individually against Open Food Facts' public product API. The language is
+chosen in the order da, de, en, sv, nb, then the product's main text, and the
+text is trimmed. If the name, brand, front photo, allergens, traces or labels
+are empty, they are filled in from the same answer. Existing values are never
+overwritten.
 
-No other changes are made to Open Food Facts data after import.
+MISSING INGREDIENT LISTS CAN BE FILLED IN FROM OTHER SOURCES.
+If an Open Food Facts product still has no ingredient list, and the same
+barcode has one in USDA FoodData Central (Branded Foods) or at Kassal.app, the
+missing fields are filled in from there. Fields that already have a value from
+Open Food Facts are kept. Such products carry a "source" field naming the other
+source ("usda-fdc" or "kassal").
+
+PRODUCTS CAN BE REMOVED.
+We delete individual products by hand, for example when an entry is wrong or is
+not a food product. They are also left out the next time the table is built.
 
 
 WHAT IS NOT OPEN FOOD FACTS DATA
 --------------------------------
 
-Our product table also contains records from other sources that are not
-covered by this licence, and user-submitted corrections that are layered on
-top of it when a product is looked up. Those records are not derived from
-Open Food Facts and are not offered under ODbL.
+Our product table also contains whole records from other sources: USDA
+FoodData Central, Kassal.app and Salling Group. In addition, product details
+submitted by our users and approved by us are kept in a separate table and
+shown instead of the record above when a product is looked up. Records for
+barcodes that Open Food Facts does not have are not derived from Open Food
+Facts and are not offered under ODbL.
 
 
 ATTRIBUTION
 -----------
 
 Open Food Facts is credited inside the GlutenScanner app (Settings -> About)
-and in the footer of glutenscanner.info, in every supported language, with a
-reference to ODbL.
+in every supported language, with a reference to ODbL.
