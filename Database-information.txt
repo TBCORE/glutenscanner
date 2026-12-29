@@ -190,4 +190,5 @@ ATTRIBUTION
 -----------
 
 Open Food Facts is credited inside the GlutenScanner app (Settings -> About)
-in every supported language, with a reference to ODbL.
+and on the web scanner at glutenscanner.info/scan, in every supported
+language, with a reference to ODbL.
